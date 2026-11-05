@@ -830,6 +830,11 @@ static void rec_call_setup(jit_State *J, BCReg func, ptrdiff_t nargs)
   (void)getslot(J, func); /* Ensure func has a reference. */
   for (i = 1; i <= nargs; i++)
     (void)getslot(J, func+LJ_FR2+i);  /* Ensure all args have a reference. */
+#ifdef LJMAD_CALL_SNAPSHOT /* LD: 2026.11.05 */
+  if (bc_op(*J->pc) >= BC_CALLM && bc_op(*J->pc) <= BC_CALLT &&  /* not ff, mm */
+      tref_isfunc(fbase[0]) && isluafunc(funcV(functv)))
+    lj_snap_add(J);  /* side trace starts at the callee guard */
+#endif // LJMAD_CALL_SNAPSHOT
   if (!tref_isfunc(fbase[0])) {  /* Resolve __call metamethod. */
     ix.tab = fbase[0];
     copyTV(J->L, &ix.tabv, functv);

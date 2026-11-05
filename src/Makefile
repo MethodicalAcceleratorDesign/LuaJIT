@@ -130,6 +130,12 @@ XCFLAGS+= -DLJMAD_BUGFIX_EXTRA
 # Activate special assertion that loops (i.e. load into debugger from PID)
 XCFLAGS+= -DLJMAD_ASSERT_EXTRA
 #
+# Snapshot before the callee guard (megamorphic calls, e.g. deferred expr)
+XCFLAGS+= -DLJMAD_CALL_SNAPSHOT
+#
+# Fixed PRNG seed (deterministic traces, needs -no_pie, no VM security)
+XCFLAGS+= -DLUAJIT_SECURITY_PRNG=0
+#
 ##############################################################################
 
 ##############################################################################
