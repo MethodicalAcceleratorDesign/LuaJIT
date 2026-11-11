@@ -121,9 +121,6 @@ XCFLAGS+= -DLJMAD_LAMBDA_SYNTAX
 # Support for local 'in' table syntax
 XCFLAGS+= -DLJMAD_LOCAL_INTABLE
 #
-# Support for '!' single line comment
-XCFLAGS+= -DLJMAD_COMMENT_EMARK
-#
 # Activate some bug fix and extra not included in LuaJIT (e.g. unary +, 1..2)
 XCFLAGS+= -DLJMAD_BUGFIX_EXTRA
 #
@@ -396,7 +393,7 @@ ifneq ($(HOST_SYS),$(TARGET_SYS))
     HOST_XCFLAGS+= -DLUAJIT_OS=LUAJIT_OS_OSX
   else
   ifeq (iOS,$(TARGET_SYS))
-    HOST_XCFLAGS+= -DLUAJIT_OS=LUAJIT_OS_OSX -DTARGET_OS_IPHONE=1
+    HOST_XCFLAGS+= -DLUAJIT_OS=LUAJIT_OS_OSX -DLUAJIT_TARGET_IPHONE=1
   else
     HOST_XCFLAGS+= -DLUAJIT_OS=LUAJIT_OS_OTHER
   endif
