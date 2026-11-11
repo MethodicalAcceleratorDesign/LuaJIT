@@ -419,9 +419,6 @@ static LexToken lex_scan(LexState *ls, TValue *tv)
       }
     case '=':
       lex_next(ls);
-#ifdef LJMAD_LAMBDA_SYNTAX                                 /* LD: 2016.05.02 */
-      if (ls->c == '>') { lex_next(ls); return TK_fatarrow; }
-#endif
       if (ls->c != '=') return '='; else { lex_next(ls); return TK_eq; }
     case '<':
       lex_next(ls);
