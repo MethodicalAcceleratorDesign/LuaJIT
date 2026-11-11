@@ -2142,8 +2142,8 @@ static BCReg parse_lambda_params(LexState *ls)
   return nparams;
 }
 
-/* Parse lambda \x -> expr, \x -> (list), \x => body end (islambda > 0)
-** or deferred expression := expr (islambda < 0). */
+/* Parse lambda \x -> expr, \x -> (list), \x -> do body end, \x => body end
+** (islambda > 0) or deferred expression := expr (islambda < 0). */
 static void parse_lambda(LexState *ls, ExpDesc *e, int islambda, int eflags,
 			 BCLine line)
 {
@@ -2155,14 +2155,15 @@ static void parse_lambda(LexState *ls, ExpDesc *e, int islambda, int eflags,
   proto_begin(&fs, line, islambda < 0 ? 0 : parse_lambda_params(ls));
   eflags = (eflags & EXPR_F_NOCOLON) | EXPR_F_LAMBDA;
   if (islambda > 0) {
-    if (lex_opt(ls, TK_fatarrow)) {                          /* Function */
+    LexToken tok = lex_opt(ls, TK_fatarrow) ? TK_function :
+		   lex_opt(ls, TK_arrow) && lex_opt(ls, TK_do) ? TK_do : 0;
+    if (tok) {                                               /* Function */
       parse_chunk(ls);
-      if (ls->tok != TK_end) lex_match(ls, TK_end, TK_function, line);
+      if (ls->tok != TK_end) lex_match(ls, TK_end, tok, line);
       proto_finish(ls, e, oldbase);
       lj_lex_next(ls);
       return;
-    }
-    lex_opt(ls, TK_arrow);                                   /* Lambda   */
+    }                                                        /* Lambda   */
     eflags |= EXPR_F_LIST;
   }                                                          /* Deferred */
   parse_return(ls, eflags);
