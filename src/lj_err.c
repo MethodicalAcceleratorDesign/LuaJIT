@@ -601,6 +601,88 @@ static const uint8_t err_frame_jit_template[] = {
 extern void __register_frame(const void *);
 extern void __deregister_frame(const void *);
 
+#if LJ_TARGET_OSX && LJ_TARGET_ARM64
+/* MAD: workaround for the system libunwind of macOS/arm64.
+**
+** _Unwind_SetIP() reads the Mach-O header of the image that holds the frame
+** (pointer authentication check) and this header is NULL for a frame found
+** through __register_frame(): an error thrown on-trace crashes in unw_set_reg.
+** The mcode areas are declared through the dynamic unwind sections interface
+** instead, which lets us provide a (dummy) header.
+*/
+#include <dlfcn.h>
+
+typedef struct ErrDynSect {
+  uintptr_t dso_base, dwarf_section;
+  size_t dwarf_section_length;
+  uintptr_t compact_unwind_section;
+  size_t compact_unwind_section_length;
+} ErrDynSect;
+
+typedef int (*ErrDynFind)(uintptr_t addr, ErrDynSect *info);
+typedef int (*ErrDynAdd)(ErrDynFind find);
+
+#define ERR_MCAREA_MAX	2048
+
+static struct { uintptr_t start, end; uint8_t *info; } err_mcarea[ERR_MCAREA_MAX];
+static int err_mcarea_state;  /* 0: unknown, 1: available, -1: unavailable. */
+
+/* Dummy Mach-O 64 bit header: magic, CPU type ARM64, CPU subtype ALL. */
+static const uint32_t err_mcarea_mh[8] = { 0xfeedfacfu, 0x0100000cu, 0 };
+
+static int err_mcarea_find(uintptr_t addr, ErrDynSect *ds)
+{
+  int i;
+  for (i = 0; i < ERR_MCAREA_MAX; i++) {
+    uintptr_t start = err_mcarea[i].start;
+    if (start && addr >= start && addr < err_mcarea[i].end) {
+      ds->dso_base = (uintptr_t)(const void *)err_mcarea_mh;
+      ds->dwarf_section = (uintptr_t)err_mcarea[i].info;
+      ds->dwarf_section_length = sizeof(err_frame_jit_template);
+      ds->compact_unwind_section = 0;
+      ds->compact_unwind_section_length = 0;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int err_mcarea_add(void *base, size_t sz, uint8_t *info)
+{
+  int i;
+  if (err_mcarea_state == 0) {
+    ErrDynAdd add = (ErrDynAdd)dlsym(RTLD_DEFAULT,
+				     "__unw_add_find_dynamic_unwind_sections");
+    err_mcarea_state = (add && add(err_mcarea_find) == 0) ? 1 : -1;
+  }
+  if (err_mcarea_state < 0) return 0;
+  for (i = 0; i < ERR_MCAREA_MAX; i++) {
+    if (!err_mcarea[i].start) {
+      err_mcarea[i].info = info;
+      err_mcarea[i].end = (uintptr_t)base + sz;
+      err_mcarea[i].start = (uintptr_t)base;
+      return 1;
+    }
+  }
+  return 0;  /* Table full: fall back to __register_frame(). */
+}
+
+static int err_mcarea_del(void *base)
+{
+  int i;
+  for (i = 0; i < ERR_MCAREA_MAX; i++) {
+    if (err_mcarea[i].start == (uintptr_t)base) {
+      err_mcarea[i].start = 0;
+      return 1;
+    }
+  }
+  return 0;
+}
+#else
+#define err_mcarea_add(base, sz, info)	(UNUSED(base), 0)
+#define err_mcarea_del(base)		(UNUSED(base), 0)
+#endif
+
 uint8_t *lj_err_register_mcode(void *base, size_t sz, uint8_t *info)
 {
   ASMFunction handler = (ASMFunction)err_unwind_jit;
@@ -617,7 +699,8 @@ uint8_t *lj_err_register_mcode(void *base, size_t sz, uint8_t *info)
   memcpy(info + ERR_FRAME_JIT_OFS_HANDLER, &handler, sizeof(handler));
   *(uint32_t *)(info + ERR_FRAME_JIT_OFS_CODE_SIZE) =
     (uint32_t)(sz - sizeof(err_frame_jit_template) - (info - (uint8_t *)base));
-  __register_frame(info + ERR_FRAME_JIT_OFS_REGISTER);
+  if (!err_mcarea_add(base, sz, info))
+    __register_frame(info + ERR_FRAME_JIT_OFS_REGISTER);
 #ifdef LUA_USE_ASSERT
   {
     struct dwarf_eh_bases ehb;
@@ -631,7 +714,8 @@ uint8_t *lj_err_register_mcode(void *base, size_t sz, uint8_t *info)
 void lj_err_deregister_mcode(void *base, size_t sz, uint8_t *info)
 {
   UNUSED(base); UNUSED(sz);
-  __deregister_frame(info + ERR_FRAME_JIT_OFS_REGISTER);
+  if (!err_mcarea_del(base))
+    __deregister_frame(info + ERR_FRAME_JIT_OFS_REGISTER);
 }
 #endif
 
