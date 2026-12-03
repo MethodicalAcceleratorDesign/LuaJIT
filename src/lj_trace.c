@@ -398,6 +398,13 @@ static void penalty_pc(jit_State *J, GCproto *pt, BCIns *pc, TraceError e)
       val = ((uint32_t)J->penalty[i].val << 1) +
 	    (lj_prng_u64(&J2G(J)->prng) & ((1u<<PENALTY_RNDBITS)-1));
       if (val > PENALTY_MAX) {
+	if (e == LJ_TRERR_LLEAVE) {
+	  /* MAD: a loop that was left has a low trip count now, not for ever
+	  ** (one particle, then many): keep the max. penalty, never blacklist.
+	  ** It stays compilable, and unrollable in the traces that reach it. */
+	  val = PENALTY_MAX;
+	  goto setpenalty;
+	}
 	blacklist_pc(pt, pc);  /* Blacklist it, if that didn't help. */
 	return;
       }
